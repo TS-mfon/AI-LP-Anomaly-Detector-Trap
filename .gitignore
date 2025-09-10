@@ -1,0 +1,9 @@
+# Foundry
+/cache
+/out
+/broadcast
+/lib
+/node_modules
+
+# User specific
+.env
