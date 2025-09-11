@@ -2,10 +2,14 @@
 pragma solidity ^0.8.20;
 
 import {IERC20} from "./interfaces/IERC20.sol";
+import {ReentrancyGuard} from "openzeppelin-contracts/contracts/utils/ReentrancyGuard.sol";
 
-contract LiquidityPool {
+import {ReentrancyGuard} from "openzeppelin-contracts/contracts/utils/ReentrancyGuard.sol";
+
+contract LiquidityPool is ReentrancyGuard {
     IERC20 public immutable token0;
     IERC20 public immutable token1;
+    address public guardian;
 
     uint256 public reserve0;
     uint256 public reserve1;
@@ -16,9 +20,10 @@ contract LiquidityPool {
     event Swap(address indexed sender, uint amount0In, uint amount1In, uint amount0Out, uint amount1Out);
     event CooldownStateChanged(bool newState);
 
-    constructor(address _token0, address _token1) {
+    constructor(address _token0, address _token1, address _guardian) {
         token0 = IERC20(_token0);
         token1 = IERC20(_token1);
+        guardian = _guardian;
     }
 
     function _update(uint256 _reserve0, uint256 _reserve1) internal {
@@ -26,7 +31,7 @@ contract LiquidityPool {
         reserve1 = _reserve1;
     }
 
-    function addLiquidity(uint256 _amount0, uint256 _amount1) external {
+    function addLiquidity(uint256 _amount0, uint256 _amount1) external nonReentrant {
         token0.transferFrom(msg.sender, address(this), _amount0);
         token1.transferFrom(msg.sender, address(this), _amount1);
         _update(token0.balanceOf(address(this)), token1.balanceOf(address(this)));
@@ -41,7 +46,7 @@ contract LiquidityPool {
         amountOut = numerator / denominator;
     }
 
-    function swap(address _tokenIn, uint256 _amountIn) external {
+    function swap(address _tokenIn, uint256 _amountIn) external nonReentrant {
         require(_tokenIn == address(token0) || _tokenIn == address(token1), "Invalid token");
 
         if (cooldownActive) {
@@ -64,8 +69,13 @@ contract LiquidityPool {
     }
 
     function setCooldown(bool _newState) external {
-        // In a real scenario, you'd protect this function
+        require(msg.sender == guardian, "unauthorized");
         cooldownActive = _newState;
         emit CooldownStateChanged(_newState);
+    }
+
+    function setGuardian(address _newGuardian) external {
+        require(msg.sender == guardian, "unauthorized");
+        guardian = _newGuardian;
     }
 }

@@ -1,7 +1,5 @@
-// SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
-
 import {Test} from "forge-std/Test.sol";
+
 import {LiquidityPoolTrap} from "../src/LiquidityPoolTrap.sol";
 import {LiquidityPool} from "../src/LiquidityPool.sol";
 import {ResponseContract} from "../src/ResponseContract.sol";
@@ -15,6 +13,7 @@ contract LiquidityPoolTrapTest is Test {
     MockERC20 public token1;
 
     address internal constant ATTACKER = address(0xDEADBEEF);
+    address internal constant GUARDIAN = address(0xABCDEF);
     uint256 internal constant INITIAL_LIQUIDITY = 1000 * 1e18;
 
     function setUp() public {
@@ -23,11 +22,12 @@ contract LiquidityPoolTrapTest is Test {
         token1 = new MockERC20("Token B", "TKNB", 18);
 
         // Deploy the contracts
-        // Note: In a real scenario, addresses in the trap would be hardcoded to these deployed addresses.
-        // For this test, we assume they match the hardcoded values.
-        pool = new LiquidityPool(address(token0), address(token1));
-        response = new ResponseContract();
-        trap = new LiquidityPoolTrap();
+        pool = new LiquidityPool(address(token0), address(token1), address(this));
+        response = new ResponseContract(address(pool), GUARDIAN);
+        trap = new LiquidityPoolTrap(address(pool), address(token0), address(token1));
+
+        // Set the guardian of the pool to be the response contract
+        pool.setGuardian(address(response));
 
         // Mint initial liquidity and provide it to the pool
         token0.mint(address(this), INITIAL_LIQUIDITY);
@@ -52,10 +52,10 @@ contract LiquidityPoolTrapTest is Test {
         // 3. Get state after swap
         bytes memory data_after = trap.collect();
 
-        // 4. Check if the trap should respond
+        // 4. Check if the trap should respond (newest data first)
         bytes[] memory collectedData = new bytes[](2);
-        collectedData[0] = data_before;
-        collectedData[1] = data_after;
+        collectedData[0] = data_after;
+        collectedData[1] = data_before;
         (bool should, ) = trap.shouldRespond(collectedData);
 
         // 5. Assert that it should NOT respond
@@ -77,26 +77,36 @@ contract LiquidityPoolTrapTest is Test {
         // 3. Get state after swap
         bytes memory data_after = trap.collect();
 
-        // 4. Check if the trap should respond
+        // 4. Check if the trap should respond (newest data first)
         bytes[] memory collectedData = new bytes[](2);
-        collectedData[0] = data_before;
-        collectedData[1] = data_after;
+        collectedData[0] = data_after;
+        collectedData[1] = data_before;
         (bool should, bytes memory responseData) = trap.shouldRespond(collectedData);
 
         // 5. Assert that it SHOULD respond with the correct data
         assertTrue(should, "Trap should respond to a large swap");
-        bytes memory expectedResponse = abi.encodeWithSignature("triggerCooldown()");
-        assertEq(responseData, expectedResponse, "Response data is incorrect");
+        assertEq(responseData, bytes(""), "Response data should be empty");
     }
 
     function test_ResponseContractTriggersCooldown() public {
         // Ensure cooldown is initially false
         assertFalse(pool.cooldownActive(), "Cooldown should be initially false");
 
-        // Simulate the Drosera keeper calling the response contract
+        // Simulate the Drosera guardian calling the response contract
+        vm.prank(GUARDIAN);
         response.triggerCooldown();
 
         // Assert that the cooldown is now active on the main pool
         assertTrue(pool.cooldownActive(), "Cooldown should be active after response");
+    }
+
+    function test_Revert_UnauthorizedTriggerCooldown() public {
+        vm.expectRevert("unauthorized");
+        response.triggerCooldown();
+    }
+
+    function test_Revert_UnauthorizedSetCooldown() public {
+        vm.expectRevert("unauthorized");
+        pool.setCooldown(true);
     }
 }

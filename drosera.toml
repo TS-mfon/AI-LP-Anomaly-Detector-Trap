@@ -5,7 +5,7 @@ drosera_address = "0x91cB447BaFc6e0EA0F4Fe056F5a9b1F14bb06e5D"
 
 [traps]
 
-[traps.mytrap]
+[traps.LP_Trap]
 path = "out/LiquidityPoolTrap.sol/LiquidityPoolTrap.json"
 response_contract = "0x0165878A594ca255338adfa4d48449f69242Eb8F"
 response_function = "triggerCooldown()"
